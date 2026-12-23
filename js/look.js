@@ -1,3 +1,5 @@
+const API = "https://look-1-hm89.onrender.com"
+
 let userForm = document.querySelector("#userAdd")
 let nameInput = document.querySelector("#usernameInput")
 let telInput = document.querySelector("#telephoneInput")
@@ -9,123 +11,111 @@ let foodForm = document.querySelector("#foodsForm")
 let select = document.querySelector("#foodsSelect")
 let countInput = document.querySelector("#foodsCount")
 
+let users = []
 let user = null
 
-async function renderFoods() {
-    let res = await fetch("https://look-1-hm89.onrender.com/foods")
+async function get(path) {
+    let res = await fetch(API + path)
     let json = await res.json()
-    let foods = json.data
-
-    select.innerHTML = ""
-
-    for (const f of foods) {
-        select.innerHTML += `
-            <option value="${f.foodId}">${f.food_name}</option>
-        `
-    }
+    return json.data
 }
 
-async function renderUsers() {
-    let res = await fetch("https://look-1-hm89.onrender.com/users")
-    let json = await res.json()
-    let users = json.data
+async function post(path, body) {
+    let res = await fetch(API + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    })
+    return res.ok
+}
 
+async function showUsers() {
+    users = await get("/users")
     userList.innerHTML = ""
 
-    for (const u of users) {
+    for (let i = 0; i < users.length; i++) {
+        let u = users[i]
         userList.innerHTML += `
-            <li class="customer-item" data-id="${u.userId}">
+            <li class="customer-item" onclick="selectUser(${i})">
                 <span class="customer-name">${u.username}</span>
-                <a class="customer-phone" href="tel:${u.telephone}">${u.telephone}</a>
-            </li>
-        `
+                <a class="customer-phone">${u.telephone}</a>
+            </li>`
     }
-
-    let items = document.querySelectorAll(".customer-item")
-    items.forEach((item, index) => {
-        item.addEventListener("click", () => {
-            selectUser(users[index])
-        })
-    })
-
-    return users
 }
 
-function selectUser(u) {
-    user = u
-    userHeader.textContent = u.username
-    clientId.textContent = u.userId
-    renderOrders()
+function selectUser(i) {
+    user = users[i]
+    userHeader.textContent = user.username
+    clientId.textContent = user.userId
+    showOrders()
 }
 
-async function renderOrders() {
-    let res = await fetch("https://look-1-hm89.onrender.com/orders/" + user.userId)
-    let json = await res.json()
-    let orders = json.data
+function getHistory() {
+    return JSON.parse(localStorage.getItem("history")) || []
+}
 
+function addCard(f, count) {
+    orderList.innerHTML += `
+        <li class="order-item">
+            <img src="${API + f.food_img}">
+            <div>
+                <span class="order-name">${f.food_name}</span>
+                <span class="order-count">${count}</span>
+            </div>
+        </li>`
+}
+
+async function showOrders() {
+    let orders = await get("/orders/" + user.userId)
+    let history = getHistory()
     orderList.innerHTML = ""
 
-    for (const o of orders) {
-        let food = o.foods[0]
-        if (!food) continue
+    for (let o of orders) {
+        let f = o.foods[0]
+        let list = history.filter(h => h.userId === user.userId && h.foodId === f.foodId)
 
-        orderList.innerHTML += `
-            <li class="order-item">
-                <img src="https://look-1-hm89.onrender.com${food.food_img}" alt="${food.food_name}">
-                <div>
-                    <span class="order-name">${food.food_name}</span>
-                    <span class="order-count">${o.count}</span>
-                </div>
-            </li>
-        `
+        let old = o.count
+        for (let h of list) old -= h.count
+
+        if (old > 0) addCard(f, old)
+        for (let h of list) addCard(f, h.count)
     }
 }
 
-userForm.addEventListener("submit", async (e) => {
+userForm.onsubmit = async function (e) {
     e.preventDefault()
-
-    let username = nameInput.value.trim()
-    let telephone = telInput.value.trim()
-    if (!username || !telephone) return
-
-    await fetch("https://look-1-hm89.onrender.com/users", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, telephone })
-    })
-
-    let users = await renderUsers()
-    selectUser(users[users.length - 1])
+    await post("/users", { username: nameInput.value, telephone: telInput.value })
+    await showUsers()
+    selectUser(0)
     userForm.reset()
-})
+}
 
-foodForm.addEventListener("submit", async (e) => {
+foodForm.onsubmit = async function (e) {
     e.preventDefault()
-
-    let count = Number(countInput.value)
-    if (!user || count < 1) {
-        alert("Mijoz va sonini tekshiring!")
-        return
+    let order = {
+        userId: user.userId,
+        foodId: Number(select.value),
+        count: Number(countInput.value)
     }
 
-    await fetch("https://look-1-hm89.onrender.com/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            userId: user.userId,
-            foodId: Number(select.value),
-            count
-        })
-    })
+    if (await post("/orders", order)) {
+        let history = getHistory()
+        history.push(order)
+        localStorage.setItem("history", JSON.stringify(history))
+    }
 
     foodForm.reset()
-    renderOrders()
-})
+    showOrders()
+}
 
 async function start() {
-    await renderFoods()
-    let users = await renderUsers()
-    if (users.length > 0) selectUser(users[0])
+    let foods = await get("/foods")
+    for (let f of foods) {
+        select.innerHTML += `<option value="${f.foodId}">${f.food_name}</option>`
+    }
+
+    await showUsers()
+    selectUser(0)
 }
 
 start()
